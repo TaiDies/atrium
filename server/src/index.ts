@@ -13,6 +13,7 @@ import { config } from './config.js';
 import { migrate, pool } from './db.js';
 import { authRoutes } from './routes/auth.js';
 import { fileRoutes } from './routes/files.js';
+import { pageLinkRoutes } from './routes/pageLinks.js';
 import { noteRoutes } from './routes/notes.js';
 import { calendarRoutes } from './routes/calendar.js';
 import { feedRoutes } from './routes/feeds.js';
@@ -115,6 +116,7 @@ await app.register(
     await api.register(workspaceRoutes);
     await api.register(pageRoutes);
     await api.register(fileRoutes);
+    await api.register(pageLinkRoutes);
     await api.register(uploadRoutes);
     await api.register(noteRoutes);
     await api.register(calendarRoutes);
