@@ -34,6 +34,7 @@ import { SERVER_VERSION } from '../src/updates.ts';
 import { namedCells, normaliseCells } from '../src/rowCells.ts';
 import { checkArgs } from '../src/routes/mcp.ts';
 import { apiGuide } from '../src/apiGuide.ts';
+import { rowsOfDatabase } from '../src/routes/pageLinks.ts';
 import { guideFor } from '../src/aiGuide.ts';
 import { handleError } from '../src/util.ts';
 import { z } from 'zod';
@@ -655,5 +656,40 @@ describe('app updates', () => {
     const nl = String.fromCharCode(10);
     assert.equal(plainNotes(`## Fix${nl}**Bold** and \`code\``), `Fix${nl}Bold and code`);
     assert.equal(plainNotes('   '), null);
+  });
+});
+
+describe('PDF page links: which cards are done', () => {
+  const dbDoc = (fields: Record<string, unknown>[], rows: { id: string; cells: Record<string, unknown> }[]) => {
+    const doc = new Y.Doc();
+    const fa = doc.getArray<Y.Map<unknown>>('fields');
+    fa.push(fields.map((f) => new Y.Map(Object.entries(f))));
+    const ra = doc.getArray<Y.Map<unknown>>('rows');
+    ra.push(rows.map((r) => new Y.Map<unknown>([['id', r.id], ['cells', new Y.Map(Object.entries(r.cells))]])));
+    return doc;
+  };
+  it('uses the status select, in database order, with the primary field as title', () => {
+    const doc = dbDoc(
+      [
+        { id: 'n', name: 'Name', type: 'text', primary: true },
+        { id: 's', name: 'Status', type: 'select', options: [{ id: 'a', name: 'To do', color: '' }, { id: 'b', name: 'Done', color: '' }] },
+        { id: 'c', name: 'Check', type: 'checkbox' },
+      ],
+      [
+        { id: 'r1', cells: { n: ' Chapter 1 ', s: 'b', c: false } },
+        { id: 'r2', cells: { n: 'Chapter 2', s: 'a', c: true } },
+      ],
+    );
+    assert.deepEqual(rowsOfDatabase(doc), [
+      { rowId: 'r1', title: 'Chapter 1', done: true, position: 0 },
+      { rowId: 'r2', title: 'Chapter 2', done: false, position: 1 },
+    ]);
+  });
+  it('falls back to the first checkbox when there is no select', () => {
+    const doc = dbDoc(
+      [{ id: 'n', name: 'Name', type: 'text' }, { id: 'c', name: 'Read', type: 'checkbox' }],
+      [{ id: 'r1', cells: { n: 'A', c: true } }, { id: 'r2', cells: { n: 'B' } }],
+    );
+    assert.deepEqual(rowsOfDatabase(doc).map((r) => [r.title, r.done]), [['A', true], ['B', false]]);
   });
 });

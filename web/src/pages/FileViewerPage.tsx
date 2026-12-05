@@ -13,6 +13,7 @@ import {
   Hand,
   Highlighter,
   Keyboard,
+  Link2,
   ChevronLeft,
   ChevronRight,
   Settings2,
@@ -34,6 +35,8 @@ import {
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { isWorkerDoc, WorkerDoc, workerDrawingSupported } from '../notes/pdfWorkerDoc';
 import { imageRects, paintImages } from '../notes/pdfImageRects';
+import { hiddenPagesOf, usePageLinks } from '../notes/pageLinks';
+import { PageLinksPanel } from '../notes/PageLinksPanel';
 
 /** The PDF being shown: drawn in a background worker, or by PDF.js on the page. */
 type PdfDoc = PDFDocumentProxy | WorkerDoc;
@@ -298,9 +301,11 @@ interface ViewPrefs {
    * drawn again with up to 2× / 3× the detail.
    */
   zoomQuality: 'fit' | 'sharper' | 'sharpest';
+  /** Pages linked to table rows are hidden once every row linked to them is done (only hidden, never deleted). */
+  hideDone: boolean;
 }
 const VIEW_KEY = 'atrium-pdf-view';
-const VIEW_DEFAULTS: ViewPrefs = { layout: 'scroll', cover: true, direction: 'auto', preload: true, ahead: 2, unload: false, snap: false, quality: 'sharp', fit: 'width', zoomQuality: 'fit' };
+const VIEW_DEFAULTS: ViewPrefs = { layout: 'scroll', cover: true, direction: 'auto', preload: true, ahead: 2, unload: false, snap: false, quality: 'sharp', fit: 'width', zoomQuality: 'fit', hideDone: true };
 const MAX_AHEAD = 50;
 /**
  * Pages already drawn stay drawn while they're this close to the page being read (or the pages drawn
@@ -410,6 +415,7 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
   };
   const [view, setViewState] = useState(loadViewPrefs);
   const [settingsAnchor, setSettingsAnchor] = useState<Anchor | null>(null);
+  const [linksAnchor, setLinksAnchor] = useState<Anchor | null>(null);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   // Whether the PDF's text is mostly right-to-left script (for the book layout's page order).
@@ -657,6 +663,19 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
 
   const total = (doc?.numPages ?? 0) + extraPages;
   const book = view.layout === 'book';
+  // Rows of tables linked to pages: once every row linked to a page is done, the page can be hidden.
+  // Hidden pages (and the drawings on them) are only left out of the view, never deleted.
+  const { links, refresh: refreshLinks } = usePageLinks(src ? null : file.id);
+  const hiddenPages = useMemo(() => (view.hideDone ? hiddenPagesOf(links) : new Set<number>()), [links, view.hideDone]);
+  /** The pages shown, in order. */
+  const visiblePages = useMemo(() => Array.from({ length: total }, (_, i) => i + 1).filter((p) => !hiddenPages.has(p)), [total, hiddenPages]);
+  const visibleNow = useRef(visiblePages);
+  visibleNow.current = visiblePages;
+  /** The first page shown at or after `p` (else the last one before it). */
+  const shownPageNear = useCallback((p: number) => {
+    const v = visibleNow.current;
+    return v.find((n) => n >= p) ?? v[v.length - 1] ?? p;
+  }, []);
   // The scrolling view's padding at each side (px-2, or sm:px-6 on wider screens), so pages at Fit fit without scrolling sideways.
   const sidePad = typeof window !== 'undefined' && window.innerWidth >= 640 ? 48 : 16;
   // Zooming only scales the view: pages are laid out and drawn once, at the size Fit gives them, and the
@@ -676,20 +695,26 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
   const rtl = view.direction === 'rtl' || (view.direction === 'auto' && rtlText);
   /** The pages, one per row, or in pairs for the book layout (the cover alone when chosen). */
   const rows = useMemo(() => {
-    const pages = Array.from({ length: total }, (_, i) => i + 1);
+    const pages = visiblePages;
     if (!book) return pages.map((p) => [p]);
     const out: number[][] = [];
     let i = 0;
     if (view.cover && pages.length) out.push([pages[i++]]);
     for (; i < pages.length; i += 2) out.push(pages.slice(i, i + 2));
     return out;
-  }, [total, book, view.cover]);
+  }, [visiblePages, book, view.cover]);
 
   // ----- Book view: one pair of pages at a time, flipped left and right -----
   const [spread, setSpread] = useState(0);
   const pageNow = useRef(page);
   pageNow.current = page;
-  const spreadOf = useCallback((p: number) => Math.max(0, rows.findIndex((r) => r.includes(p))), [rows]);
+  const spreadOf = useCallback(
+    (p: number) => {
+      const at = rows.findIndex((r) => r[r.length - 1] >= p);
+      return at < 0 ? Math.max(0, rows.length - 1) : at;
+    },
+    [rows],
+  );
   // Opening the book view (or pairing pages differently): start at the page you were on.
   useEffect(() => {
     if (book) setSpread(spreadOf(pageNow.current));
@@ -712,12 +737,12 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
   const bookPages = useMemo(() => {
     if (!book || !shown.length) return [];
     const keep = new Set(shown);
-    if (view.preload) for (let n = shown[0] - view.ahead; n <= shown[shown.length - 1] + view.ahead; n++) if (n >= 1 && n <= total) keep.add(n);
+    if (view.preload) for (let n = shown[0] - view.ahead; n <= shown[shown.length - 1] + view.ahead; n++) if (n >= 1 && n <= total && !hiddenPages.has(n)) keep.add(n);
     const near = Math.max(KEEP_NEAR, view.ahead);
     if (view.unload) seenPages.current.clear();
     else
       for (const n of [...seenPages.current]) {
-        if (Math.abs(n - shown[0]) <= near) keep.add(n);
+        if (Math.abs(n - shown[0]) <= near && !hiddenPages.has(n)) keep.add(n);
         else seenPages.current.delete(n);
       }
     for (const n of keep) seenPages.current.add(n);
@@ -775,17 +800,19 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
     (scrollY: number) => {
       // Scroll position → position in the (unzoomed) pages.
       const y = (scrollY - view0.current.y) / view0.current.f;
-      const count = scroller.current?.querySelectorAll('[id^="ink-page-"]').length ?? 0;
-      let lo = 1;
-      let hi = count;
+      // Searched among the pages shown (hidden pages aren't laid out).
+      const shownPages = visibleNow.current;
+      let lo = 0;
+      let hi = shownPages.length - 1;
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
-        const el = pageEl(mid);
+        const el = pageEl(shownPages[mid]);
         if (el && el.offsetTop <= y) lo = mid;
         else hi = mid - 1;
       }
-      const el = pageEl(lo);
-      return el ? { page: lo, offset: Math.min(1, Math.max(0, (y - el.offsetTop) / el.offsetHeight)), el } : null;
+      const page = shownPages[lo];
+      const el = page ? pageEl(page) : null;
+      return el ? { page, offset: Math.min(1, Math.max(0, (y - el.offsetTop) / el.offsetHeight)), el } : null;
     },
     [pageEl],
   );
@@ -805,7 +832,7 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
     }
     const apply = () => {
       const el = scroller.current;
-      const page = pageEl(Math.min(target.page, total));
+      const page = pageEl(shownPageNear(Math.min(target.page, total)));
       if (!el || !page || touched.current) return;
       el.scrollTop = view0.current.y + (page.offsetTop + target.offset * page.offsetHeight) * view0.current.f - 8;
     };
@@ -815,7 +842,7 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
       timers.forEach(clearTimeout);
       clearTimeout(done);
     };
-  }, [doc, width, total, pageEl, book, spreadOf]);
+  }, [doc, width, total, pageEl, book, spreadOf, shownPageNear]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -865,7 +892,7 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
       const at = pageAt(y + 13);
       if (!at) return;
       const above = topOf(at.page);
-      const below = topOf(at.page + 1);
+      const below = topOf(shownPageNear(at.page + 1) > at.page ? shownPageNear(at.page + 1) : -1);
       const near = el.clientHeight * 0.25;
       const close = 24;
       let to: number | null = null;
@@ -906,7 +933,7 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
       el.removeEventListener('pointerdown', down);
       window.removeEventListener('pointerup', up);
     };
-  }, [view.snap, book, pageAt, pageEl]);
+  }, [view.snap, book, pageAt, pageEl, shownPageNear]);
 
   // The page you're on: the one in the middle of the screen (works however tall the pages are). It
   // drives the page counter and which pages are drawn ahead.
@@ -1313,6 +1340,28 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
           </div>
           </div>
         )}
+        {!src && (
+          <Popover anchor={linksAnchor} onClose={() => setLinksAnchor(null)} align="end">
+            <PageLinksPanel
+              fileId={file.id}
+              links={links}
+              total={total}
+              page={book ? (shown[0] ?? 1) : page}
+              canEdit={!!ink}
+              hideDone={view.hideDone}
+              hiddenCount={hiddenPages.size}
+              onHideDone={(hideDone) => setView({ hideDone })}
+              onChanged={() => void refreshLinks()}
+              onGo={(n) => {
+                setLinksAnchor(null);
+                // A hidden page is shown first, so there's something to go to.
+                if (hiddenPages.has(n)) setView({ hideDone: false });
+                if (book) setSpread(spreadOf(n));
+                else requestAnimationFrame(() => pageEl(n)?.scrollIntoView({ block: 'start' }));
+              }}
+            />
+          </Popover>
+        )}
         <Popover anchor={settingsAnchor} onClose={() => setSettingsAnchor(null)} align="end">
           <ViewSettings
             view={view}
@@ -1345,6 +1394,11 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
           <span className="px-2 text-muted tabular-nums">
             {book && shown.length > 1 ? `${shown[0]}–${shown[shown.length - 1]}` : book ? shown[0] : page} / {total}
           </span>
+          {hiddenPages.size > 0 && (
+            <span className="pe-1 text-xs text-muted" title="Pages of finished rows are hidden (Linked rows)">
+              {hiddenPages.size} hidden
+            </span>
+          )}
           {book && (
             <RoundButton label={rtl ? 'Previous pages' : 'Next pages'} onClick={() => flipSide('right')}>
               <ChevronRight size={16} />
@@ -1363,6 +1417,11 @@ function PdfViewer({ file, ink, src }: { file: FileInfo; ink: CollabSession | nu
           <RoundButton label={darkPages ? 'Light pages' : 'Dark pages'} onClick={() => setDarkPages(!darkPages)}>
             {darkPages ? <Sun size={15} /> : <Moon size={15} />}
           </RoundButton>
+          {!src && (
+            <RoundButton label="Linked rows" onClick={(e) => setLinksAnchor(e.currentTarget.getBoundingClientRect())}>
+              <Link2 size={15} />
+            </RoundButton>
+          )}
           <RoundButton label="View settings" onClick={(e) => setSettingsAnchor(e.currentTarget.getBoundingClientRect())}>
             <Settings2 size={15} />
           </RoundButton>
