@@ -73,8 +73,8 @@ interface Activity {
   largeText?: string;
 }
 
-/** Discord takes about one change every 15 seconds. */
-const EVERY = 15_000;
+/** Discord accepts 5 changes every 20 seconds: one every 4 seconds stays inside that. */
+const EVERY = 4_000;
 
 /** Every kind of activity, with the words Discord shows unless the person wrote their own. */
 export const ACTIVITIES = [
@@ -180,7 +180,7 @@ const clip = (s: string) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 
 /**
  * Follows where the person is in the app and tells Discord (through the Windows app), at most once
- * every 15 seconds, always ending on the latest. Clears it when turned off or on leaving (signing out).
+ * every 4 seconds, always ending on the latest. Clears it when turned off or on leaving (signing out).
  */
 export function DiscordPresence({ pages }: { pages: PageSummary[] }) {
   const appId = useDiscordAvailable();
