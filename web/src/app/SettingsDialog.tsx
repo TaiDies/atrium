@@ -1,11 +1,13 @@
 import { ApiTab } from './ApiSettings';
 import { AppTab, hasAppSettings } from './AppSettings';
+import { DiscordTab } from './DiscordSettings';
+import { useDiscordAvailable } from '../lib/discord';
 import { signOut as signOutHere } from '../lib/signOut';
 import { NotificationsTab } from './NotificationSettings';
 import { language, LANGUAGES, setLanguage } from '../i18n';
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Bell, Building2, KeyRound, Monitor, Moon, Palette, Sun, User as UserIcon, Users, X } from 'lucide-react';
+import { Bell, Building2, Gamepad2, KeyRound, Monitor, Moon, Palette, Sun, User as UserIcon, Users, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { EmojiPicker } from '../components/EmojiPicker';
@@ -26,15 +28,17 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: 'members', label: 'Members', icon: <Users size={15} /> },
   { id: 'api', label: 'API & webhooks', icon: <KeyRound size={15} /> },
   { id: 'app', label: 'App', icon: <Monitor size={15} /> },
+  { id: 'discord', label: 'Discord', icon: <Gamepad2 size={15} /> },
 ];
 
 export function SettingsDialog({ tab, onTabChange, onClose }: { tab: SettingsTab | null; onTabChange: (t: SettingsTab) => void; onClose: () => void }) {
+  const discord = !!useDiscordAvailable();
   return (
     <Dialog open={!!tab} onClose={onClose} width={860} top="4vh" maxHeight="92vh" className="h-[640px] max-sm:h-[92vh]">
       <div className="flex h-full flex-col sm:flex-row">
         <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-sidebar p-2 sm:block sm:w-[200px] sm:border-e sm:border-b-0">
           <div className="hidden px-2 pt-2 pb-3 text-xs font-medium text-faint sm:block">Settings</div>
-          {TABS.filter((t) => t.id !== 'app' || hasAppSettings()).map((t) => (
+          {TABS.filter((t) => (t.id !== 'app' || hasAppSettings()) && (t.id !== 'discord' || discord)).map((t) => (
             <button
               key={t.id}
               onClick={() => onTabChange(t.id)}
@@ -59,6 +63,7 @@ export function SettingsDialog({ tab, onTabChange, onClose }: { tab: SettingsTab
           {tab === 'notifications' && <NotificationsTab />}
           {tab === 'api' && <ApiTab />}
           {tab === 'app' && <AppTab />}
+          {tab === 'discord' && discord && <DiscordTab />}
         </div>
       </div>
     </Dialog>

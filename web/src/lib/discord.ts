@@ -7,7 +7,7 @@ import { queryClient } from './queries';
 
 // Discord activity ("Reading a PDF" under your name in Discord), in the Windows app only, when the
 // server's admin has set a Discord application ID. On unless the person turns it off; page names are
-// only shown when they turn that on. Both choices are kept with the account (/api/auth/me/prefs).
+// only shown when they turn that on, and each kind of activity can be worded their own way. These choices are kept with the account (/api/auth/me/prefs).
 
 /** The server's sign-in options (shared with the sign-in page and Settings under the same key). */
 export function useAuthOptions() {
@@ -76,46 +76,104 @@ interface Activity {
 /** Discord takes about one change every 15 seconds. */
 const EVERY = 15_000;
 
-const fileKind = (name: string) =>
-  /\.pdf$/i.test(name)
-    ? 'Reading a PDF'
-    : /\.(docx?|odt|rtf)$/i.test(name)
-      ? 'Editing a document'
-      : /\.(xlsx?|ods|csv)$/i.test(name)
-        ? 'In a spreadsheet'
-        : /\.(pptx?|odp)$/i.test(name)
-          ? 'In a presentation'
-          : /\.(png|jpe?g|gif|webp|svg|bmp|heic|avif)$/i.test(name)
-            ? 'Looking at a picture'
-            : /\.(mp4|webm|mov|mkv)$/i.test(name)
-              ? 'Watching a video'
-              : 'Looking at a file';
+/** Every kind of activity, with the words Discord shows unless the person wrote their own. */
+export const ACTIVITIES = [
+  { id: 'pdf', group: 'Files', label: 'Reading a PDF' },
+  { id: 'docFile', group: 'Files', label: 'Editing a document' },
+  { id: 'sheet', group: 'Files', label: 'In a spreadsheet' },
+  { id: 'slides', group: 'Files', label: 'In a presentation' },
+  { id: 'picture', group: 'Files', label: 'Looking at a picture' },
+  { id: 'video', group: 'Files', label: 'Watching a video' },
+  { id: 'file', group: 'Files', label: 'Looking at a file' },
+  { id: 'document', group: 'Pages', label: 'Editing a document' },
+  { id: 'table', group: 'Pages', label: 'In a table' },
+  { id: 'board', group: 'Pages', label: 'On a board' },
+  { id: 'calendarPage', group: 'Pages', label: 'In a calendar' },
+  { id: 'form', group: 'Pages', label: 'Editing a form' },
+  { id: 'chart', group: 'Pages', label: 'Looking at a chart' },
+  { id: 'chat', group: 'Elsewhere in the app', label: 'In chat' },
+  { id: 'meet', group: 'Elsewhere in the app', label: 'In a meeting' },
+  { id: 'meetings', group: 'Elsewhere in the app', label: 'Looking at meetings' },
+  { id: 'whiteboard', group: 'Elsewhere in the app', label: 'Drawing on a whiteboard' },
+  { id: 'whiteboards', group: 'Elsewhere in the app', label: 'Looking at whiteboards' },
+  { id: 'calendar', group: 'Elsewhere in the app', label: 'Planning in the calendar' },
+  { id: 'today', group: 'Elsewhere in the app', label: 'Planning the day' },
+  { id: 'files', group: 'Elsewhere in the app', label: 'Looking through files' },
+  { id: 'ai', group: 'Elsewhere in the app', label: 'Talking with the assistant' },
+  { id: 'graph', group: 'Elsewhere in the app', label: 'Exploring the graph' },
+  { id: 'workspace', group: 'Elsewhere in the app', label: 'In the workspace' },
+] as const;
 
-const pageKind = (type: PageSummary['type']) =>
-  type === 'document' ? 'Editing a document' : type === 'board' ? 'On a board' : type === 'calendar' ? 'In a calendar' : type === 'form' ? 'Editing a form' : type === 'chart' ? 'Looking at a chart' : 'In a table';
+export type ActivityId = (typeof ACTIVITIES)[number]['id'];
+
+/** The longest wording Discord shows in full. */
+export const LABEL_MAX = 100;
+
+/** The person's own wordings (pref `discordLabels`, JSON {id: text}). */
+export function customLabels(prefs: Record<string, string> | undefined): Partial<Record<ActivityId, string>> {
+  try {
+    const v = JSON.parse(prefs?.discordLabels ?? '{}') as unknown;
+    return v && typeof v === 'object' ? (v as Partial<Record<ActivityId, string>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Saves one wording ('' or the default puts the default back). */
+export function setCustomLabel(prefs: Record<string, string> | undefined, id: ActivityId, text: string) {
+  const labels = customLabels(prefs);
+  const clean = text.trim().slice(0, LABEL_MAX);
+  const fallback = ACTIVITIES.find((a) => a.id === id)!.label;
+  if (!clean || clean === fallback) delete labels[id];
+  else labels[id] = clean;
+  return setAccountPref('discordLabels', Object.keys(labels).length ? JSON.stringify(labels) : null);
+}
+
+export const resetCustomLabels = () => setAccountPref('discordLabels', null);
+
+const labelOf = (id: ActivityId, labels: Partial<Record<ActivityId, string>>) => labels[id]?.trim() || ACTIVITIES.find((a) => a.id === id)!.label;
+
+const fileKind = (name: string): ActivityId =>
+  /\.pdf$/i.test(name)
+    ? 'pdf'
+    : /\.(docx?|odt|rtf)$/i.test(name)
+      ? 'docFile'
+      : /\.(xlsx?|ods|csv)$/i.test(name)
+        ? 'sheet'
+        : /\.(pptx?|odp)$/i.test(name)
+          ? 'slides'
+          : /\.(png|jpe?g|gif|webp|svg|bmp|heic|avif)$/i.test(name)
+            ? 'picture'
+            : /\.(mp4|webm|mov|mkv)$/i.test(name)
+              ? 'video'
+              : 'file';
+
+const pageKind = (type: PageSummary['type']): ActivityId =>
+  type === 'document' ? 'document' : type === 'board' ? 'board' : type === 'calendar' ? 'calendarPage' : type === 'form' ? 'form' : type === 'chart' ? 'chart' : 'table';
+
+const SECTIONS: Record<string, ActivityId> = {
+  chat: 'chat',
+  meet: 'meet',
+  meetings: 'meetings',
+  calendar: 'calendar',
+  today: 'today',
+  files: 'files',
+  ai: 'ai',
+  graph: 'graph',
+};
 
 /** What this person is doing, from where they are in the app: the kind of thing, and its name. */
-function describe(path: string, file: { id: string; name: string | null } | null, pages: PageSummary[]): { key: string; kind: string; name?: string } {
+function describe(path: string, file: { id: string; name: string | null } | null, pages: PageSummary[]): { key: string; kind: ActivityId; name?: string } {
   if (file) return { key: `file:${file.id}`, kind: fileKind(file.name ?? ''), name: file.name ?? undefined };
   const m = /^\/w\/[^/]+\/?(.*)$/.exec(path);
   const rest = m?.[1] ?? '';
   const [section, id] = rest.split('/');
   if (section === 'p' && id) {
     const page = pages.find((p) => p.id === id);
-    return { key: `page:${id}`, kind: page ? pageKind(page.type) : 'Editing a document', name: page?.title || undefined };
+    return { key: `page:${id}`, kind: page ? pageKind(page.type) : 'document', name: page?.title || undefined };
   }
-  const simple: Record<string, string> = {
-    chat: 'In chat',
-    meet: 'In a meeting',
-    meetings: 'Looking at meetings',
-    whiteboards: id ? 'Drawing on a whiteboard' : 'Looking at whiteboards',
-    calendar: 'Planning in the calendar',
-    today: 'Planning the day',
-    files: 'Looking through files',
-    ai: 'Talking with the assistant',
-    graph: 'Exploring the graph',
-  };
-  return { key: `${section}:${section === 'meet' ? '' : (id ?? '')}`, kind: simple[section] ?? 'In the workspace' };
+  const kind: ActivityId = section === 'whiteboards' ? (id ? 'whiteboard' : 'whiteboards') : (SECTIONS[section] ?? 'workspace');
+  return { key: `${section}:${section === 'meet' ? '' : (id ?? '')}`, kind };
 }
 
 const clip = (s: string) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
@@ -129,6 +187,7 @@ export function DiscordPresence({ pages }: { pages: PageSummary[] }) {
   const prefs = useAccountPrefs(!!appId);
   const on = !!appId && prefs.isSuccess && prefs.data.discordActivity !== 'off';
   const names = prefs.data?.discordNames === 'on';
+  const labels = customLabels(prefs.data);
   const location = useLocation();
   const [search] = useSearchParams();
   const fileId = search.get('file');
@@ -146,7 +205,7 @@ export function DiscordPresence({ pages }: { pages: PageSummary[] }) {
   const activity: Activity | null = on
     ? {
         appId: appId!,
-        details: what.kind,
+        details: clip(labelOf(what.kind, labels)),
         // Discord wants at least 2 characters.
         state: names && name.length >= 2 ? clip(name) : undefined,
         startedAt: started.current.at,
