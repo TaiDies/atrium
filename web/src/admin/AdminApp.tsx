@@ -1,17 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { ArrowUpCircle, Building2, Gauge, KeyRound, LogOut, Mail, Search, ShieldCheck, SlidersHorizontal, UserCog, Sparkles, UserPlus, Users } from 'lucide-react';
+import { ArrowUpCircle, Building2, Gamepad2, Gauge, KeyRound, LogOut, Mail, Search, ShieldCheck, SlidersHorizontal, UserCog, Sparkles, UserPlus, Users } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Avatar, Button, confirmDialog, Dialog, Input, Spinner, toast, toastError } from '../components/ui';
 import { adminApi, bytes, setSignedOutHandler } from './api';
 import { UpdatesTab } from './Updates';
+import { DiscordTab } from './Discord';
 import { AssignRolesDialog, RolesTab, useRoles } from './Roles';
 import { type Effective, type Limits, LimitsTab, limitText, MailTab, PeopleLimitsDialog, tokens } from './LimitsAndMail';
 
 // The admin panel (its own page and port): accounts, workspaces, sign-ups, the AI connection offered to
 // everyone, and the panel's password.
 
-type Tab = 'overview' | 'accounts' | 'roles' | 'workspaces' | 'limits' | 'ai' | 'email' | 'updates' | 'security';
+type Tab = 'overview' | 'accounts' | 'roles' | 'workspaces' | 'limits' | 'ai' | 'email' | 'updates' | 'discord' | 'security';
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'overview', label: 'Overview', icon: <Gauge size={16} /> },
@@ -22,6 +23,7 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'ai', label: 'AI', icon: <Sparkles size={16} /> },
   { id: 'email', label: 'Email', icon: <Mail size={16} /> },
   { id: 'updates', label: 'Updates', icon: <ArrowUpCircle size={16} /> },
+  { id: 'discord', label: 'Discord', icon: <Gamepad2 size={16} /> },
   { id: 'security', label: 'Sign-ups & security', icon: <ShieldCheck size={16} /> },
 ];
 
@@ -89,6 +91,7 @@ export function AdminApp() {
           {tab === 'ai' && <AiSettings />}
           {tab === 'email' && <MailTab />}
           {tab === 'updates' && <UpdatesTab />}
+          {tab === 'discord' && <DiscordTab />}
           {tab === 'security' && <Security />}
           <button onClick={signOut} className="mt-10 flex items-center gap-2 text-sm text-muted md:hidden">
             <LogOut size={16} /> Sign out

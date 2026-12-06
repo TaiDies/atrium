@@ -8,7 +8,7 @@ import { isNativeApp } from '../lib/native';
 // Settings → Notifications: whether this device shows system notifications, and for what. Kept on the
 // device (each phone or computer chooses for itself).
 
-function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 py-3">
       <div className="min-w-0">
@@ -20,7 +20,7 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
   );
 }
 
-function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <button
       role="switch"

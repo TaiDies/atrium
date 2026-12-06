@@ -11,6 +11,10 @@
 //! Android's WebView doesn't hand request bodies to the scheme, so the web app sends any request that
 //! has a body through the `api` command instead (see web/src/lib/native.ts); it ends up in the same
 //! place.
+//!
+//! On Windows the app can also show what the person is doing on their Discord profile (see discord.rs).
+
+mod discord;
 
 use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
@@ -485,7 +489,7 @@ pub fn run() {
         // Notifications from the system (new messages, meeting invitations…), shown by the page.
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![api, check_update, install_update])
+        .invoke_handler(tauri::generate_handler![api, check_update, install_update, discord::discord_set_activity, discord::discord_clear])
         .register_asynchronous_uri_scheme_protocol("app", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -538,6 +542,12 @@ pub fn run() {
             builder.build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running the app");
+        .build(tauri::generate_context!())
+        .expect("error while running the app")
+        .run(|_app, event| {
+            // Takes the person's activity off their Discord profile when the app closes.
+            if let tauri::RunEvent::Exit = event {
+                discord::clear_on_exit();
+            }
+        });
 }
