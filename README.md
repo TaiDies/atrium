@@ -13,7 +13,9 @@ workspace, with apps for Windows and Android. No per-seat fees, and no built-in 
 
 [Website](https://atrium-five-xi.vercel.app) · [Download](https://github.com/TaiDies/atrium/releases/latest) · [Install guide](docs/INSTALL.md) · [Features & how-to](docs/FEATURES.md) · [License: AGPL-3.0](LICENSE)
 
-<img src="docs/media/win-views.gif" alt="Switching a task database between board, table, timeline and calendar in the Windows app" width="100%" />
+<a href="https://atrium-five-xi.vercel.app/media/atrium-showcase.mp4"><img src="docs/media/showcase-poster.jpg" alt="Watch the Atrium showcase video" width="100%" /></a>
+
+<sub>▶ <a href="https://atrium-five-xi.vercel.app/media/atrium-showcase.mp4">Watch the 40-second showcase</a> (with sound)</sub>
 
 </div>
 
@@ -34,6 +36,8 @@ stitch together five self-hosted tools. Atrium is one app you run yourself:
 - **A memory for Claude.** A built-in MCP server lets Claude use a workspace as its long-term notes.
 
 ## See it
+
+<p align="center"><img src="docs/media/win-views.gif" alt="Switching a task database between board, table, timeline and calendar in the Windows app" width="100%" /></p>
 
 <table>
   <tr>
