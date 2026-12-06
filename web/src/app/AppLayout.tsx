@@ -23,6 +23,7 @@ import { Sidebar } from './Sidebar';
 import { TrashDialog } from './TrashDialog';
 import { PageAssistant } from '../ai/PageAssistant';
 import { PhoneNav } from './PhoneChrome';
+import { DiscordPresence } from '../lib/discord';
 
 const FileViewerPage = lazy(() => import('../pages/FileViewerPage').then((m) => ({ default: m.FileViewerPage })));
 
@@ -240,6 +241,7 @@ export function AppLayout() {
         </main>
         <FileOverlay />
         <RightClickMenus />
+        <DiscordPresence pages={pages.data ?? []} />
         {/* (Not on the AI page itself, nor in chats and meetings, where it would cover the Send button.) */}
         {may('use_ai') && !/\/(ai|chat|meetings|meet)(\/|$)/.test(location.pathname) && <PageAssistant key={params.pageId ?? 'general'} pageId={params.pageId} />}
       </div>

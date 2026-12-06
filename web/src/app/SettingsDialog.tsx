@@ -1,4 +1,5 @@
 import { ApiTab } from './ApiSettings';
+import { AppTab, hasAppSettings } from './AppSettings';
 import { signOut as signOutHere } from '../lib/signOut';
 import { NotificationsTab } from './NotificationSettings';
 import { language, LANGUAGES, setLanguage } from '../i18n';
@@ -24,6 +25,7 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: 'workspace', label: 'Workspace', icon: <Building2 size={15} /> },
   { id: 'members', label: 'Members', icon: <Users size={15} /> },
   { id: 'api', label: 'API & webhooks', icon: <KeyRound size={15} /> },
+  { id: 'app', label: 'App', icon: <Monitor size={15} /> },
 ];
 
 export function SettingsDialog({ tab, onTabChange, onClose }: { tab: SettingsTab | null; onTabChange: (t: SettingsTab) => void; onClose: () => void }) {
@@ -32,7 +34,7 @@ export function SettingsDialog({ tab, onTabChange, onClose }: { tab: SettingsTab
       <div className="flex h-full flex-col sm:flex-row">
         <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-sidebar p-2 sm:block sm:w-[200px] sm:border-e sm:border-b-0">
           <div className="hidden px-2 pt-2 pb-3 text-xs font-medium text-faint sm:block">Settings</div>
-          {TABS.map((t) => (
+          {TABS.filter((t) => t.id !== 'app' || hasAppSettings()).map((t) => (
             <button
               key={t.id}
               onClick={() => onTabChange(t.id)}
@@ -56,6 +58,7 @@ export function SettingsDialog({ tab, onTabChange, onClose }: { tab: SettingsTab
           {tab === 'members' && <MembersTab />}
           {tab === 'notifications' && <NotificationsTab />}
           {tab === 'api' && <ApiTab />}
+          {tab === 'app' && <AppTab />}
         </div>
       </div>
     </Dialog>

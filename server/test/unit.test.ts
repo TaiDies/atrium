@@ -34,7 +34,9 @@ import { SERVER_VERSION } from '../src/updates.ts';
 import { namedCells, normaliseCells } from '../src/rowCells.ts';
 import { checkArgs } from '../src/routes/mcp.ts';
 import { apiGuide } from '../src/apiGuide.ts';
-import { rowsOfDatabase } from '../src/routes/pageLinks.ts';
+import { guessTick, rowsOfDatabase, tickFields, tickRule, tickValue } from '../src/routes/pageLinks.ts';
+import { discordAppId } from '../src/settings.ts';
+import { fieldsOf as fieldsOfDoc } from '../src/docIndex.ts';
 import { guideFor } from '../src/aiGuide.ts';
 import { handleError } from '../src/util.ts';
 import { z } from 'zod';
@@ -691,5 +693,63 @@ describe('PDF page links: which cards are done', () => {
       [{ id: 'r1', cells: { n: 'A', c: true } }, { id: 'r2', cells: { n: 'B' } }],
     );
     assert.deepEqual(rowsOfDatabase(doc).map((r) => [r.title, r.done]), [['A', true], ['B', false]]);
+  });
+  const tickDoc = () =>
+    dbDoc(
+      [
+        { id: 'n', name: 'Name', type: 'text', primary: true },
+        { id: 's', name: 'Status', type: 'select', options: [{ id: 'o1', name: 'Backlog', color: '' }, { id: 'o2', name: 'Not started', color: '' }, { id: 'o3', name: 'Done', color: '' }] },
+        { id: 'p', name: 'Phase', type: 'select', options: [{ id: 'x', name: 'Read', color: '' }, { id: 'y', name: 'Skimmed', color: '' }] },
+        { id: 'c', name: 'Check', type: 'checkbox' },
+        { id: 't', name: 'Notes', type: 'text' },
+      ],
+      [
+        { id: 'r1', cells: { n: 'A', s: 'o3', p: 'y', c: false } },
+        { id: 'r2', cells: { n: 'B', s: 'o1', p: 'x', c: true } },
+        { id: 'r3', cells: { n: 'C' } },
+      ],
+    );
+  it('guesses the select with a done option, and a to-do option for not done', () => {
+    const doc = tickDoc();
+    assert.deepEqual(guessTick(fieldsOfDoc(doc)), { fieldId: 's', doneValue: 'o3', undoneValue: 'o1' });
+    assert.deepEqual(tickFields(fieldsOfDoc(doc)).map((f) => [f.id, f.type, f.options?.length]), [['s', 'select', 3], ['p', 'select', 2], ['c', 'checkbox', undefined]]);
+    const statusDoc = dbDoc(
+      [{ id: 's', name: 'Etat', type: 'select', status: true, options: [{ id: 'a', name: 'Fini', color: '', group: 'done' }, { id: 'b', name: 'En cours', color: '', group: 'doing' }, { id: 'c', name: 'Prévu', color: '', group: 'todo' }] }],
+      [],
+    );
+    assert.deepEqual(guessTick(fieldsOfDoc(statusDoc)), { fieldId: 's', doneValue: 'a', undoneValue: 'c' });
+    const noTodo = dbDoc([{ id: 's', name: 'S', type: 'select', options: [{ id: 'a', name: 'Doing', color: '' }, { id: 'b', name: 'Done', color: '' }] }], []);
+    assert.deepEqual(guessTick(fieldsOfDoc(noTodo)), { fieldId: 's', doneValue: 'b', undoneValue: '' });
+    assert.deepEqual(guessTick(fieldsOfDoc(dbDoc([{ id: 'c', name: 'Read', type: 'checkbox' }], []))), { fieldId: 'c', doneValue: 'true', undoneValue: 'false' });
+    assert.equal(guessTick(fieldsOfDoc(dbDoc([{ id: 'n', name: 'Name', type: 'text' }], []))), null);
+  });
+  it('a chosen property and value decide what done means', () => {
+    const doc = tickDoc();
+    const done = (state: Parameters<typeof rowsOfDatabase>[1]) => rowsOfDatabase(doc, state).map((r) => r.done);
+    assert.deepEqual(done(null), [true, false, false], 'the guess: Status = Done');
+    assert.deepEqual(done({ fieldId: 'p', doneValue: 'x', undoneValue: 'y' }), [false, true, false], 'Phase = Read');
+    assert.deepEqual(done({ fieldId: 'c', doneValue: 'anything', undoneValue: '' }), [false, true, false], 'a checkbox: ticked');
+    assert.deepEqual(done({ fieldId: 'gone', doneValue: 'x', undoneValue: '' }), [true, false, false], 'a deleted property falls back to the guess');
+    assert.deepEqual(done({ fieldId: 't', doneValue: 'x', undoneValue: '' }), [true, false, false], 'a text property is not usable');
+  });
+  it('ticking writes the done or not-done value (empty clears the cell)', () => {
+    const fields = fieldsOfDoc(tickDoc());
+    const sel = tickRule(fields, { fieldId: 'p', doneValue: 'x', undoneValue: '' })!;
+    assert.equal(tickValue(sel, true), 'x');
+    assert.equal(tickValue(sel, false), null);
+    assert.equal(tickValue(tickRule(fields, { fieldId: 'p', doneValue: 'x', undoneValue: 'y' })!, false), 'y');
+    const box = tickRule(fields, { fieldId: 'c', doneValue: 'true', undoneValue: 'false' })!;
+    assert.equal(tickValue(box, true), true);
+    assert.equal(tickValue(box, false), false);
+  });
+});
+
+describe('Discord application id setting', () => {
+  it('takes 17-20 digits or empty, and nothing else', () => {
+    for (const ok of ['', '12345678901234567', '12345678901234567890', ' 123456789012345678 ']) assert.equal(discordAppId.safeParse(ok).success, true, ok);
+    for (const bad of ['1234', '123456789012345678901', 'abcdefghijklmnopqrs', '1234567890123456x7', 'https://discord.com/1234567890123456789']) {
+      assert.equal(discordAppId.safeParse(bad).success, false, bad);
+    }
+    assert.equal(discordAppId.parse(' 123456789012345678 '), '123456789012345678');
   });
 });

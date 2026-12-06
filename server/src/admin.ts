@@ -14,7 +14,7 @@ import { config } from './config.js';
 import { one, query, tx } from './db.js';
 import { createAccount } from './routes/auth.js';
 import { endSessions } from './auth.js';
-import { CHUNK_MB_MIN, getSettings, type Limits, setSetting } from './settings.js';
+import { CHUNK_MB_MIN, discordAppId, getSettings, type Limits, setSetting } from './settings.js';
 import { chunkSettings } from './uploads.js';
 import { LIMIT_KEYS, limitsFor, resolve, usageFor } from './limits.js';
 import { mailEnabled, sendMail, verifyMail } from './mail.js';
@@ -403,6 +403,7 @@ export async function startAdminServer() {
           return {
             allowSignups: s.allowSignups,
             uploads: await chunkSettings().then(({ chunked, chunkMb }) => ({ chunked, chunkMb, min: CHUNK_MB_MIN })),
+            discord: { appId: s.discord?.appId ?? '' },
             passwordFromEnv: !!config.admin.password,
             ai: s.ai ? { provider: s.ai.provider, model: s.ai.model, baseUrl: s.ai.baseUrl, keyHint: maskKey(decryptKey(s.ai.keyEnc)), allowOwn: s.ai.allowOwn } : null,
           };
@@ -412,6 +413,12 @@ export async function startAdminServer() {
           const body = parse(z.object({ chunked: z.boolean(), chunkMb: z.number().int().min(CHUNK_MB_MIN) }), req.body);
           await setSetting('uploads', body);
           return { ok: true };
+        });
+
+        secured.put('/settings/discord', async (req) => {
+          const body = parse(z.object({ appId: discordAppId }), req.body);
+          await setSetting('discord', { appId: body.appId });
+          return { ok: true, discord: { appId: body.appId } };
         });
 
         secured.put('/settings/signups', async (req) => {

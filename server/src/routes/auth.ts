@@ -107,6 +107,8 @@ export async function authRoutes(app: FastifyInstance) {
       const { chunked, chunkMb } = await chunkSettings();
       return { chunked, chunkMb };
     })(),
+    // The Discord application id for showing what someone is doing in Atrium on Discord (admin panel); public.
+    discordAppId: (await getSettings()).discord?.appId || null,
   }));
 
   app.post('/auth/signup', async (req, reply) => {

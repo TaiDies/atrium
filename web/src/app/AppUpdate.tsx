@@ -59,7 +59,7 @@ export function plainNotes(md?: string | null): string | null {
 
 async function checkAndroid(current: string): Promise<Update | null> {
   const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' } });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(res.status === 403 ? 'GitHub is limiting requests right now — try again later' : `Couldn’t reach GitHub (${res.status})`);
   const release = (await res.json()) as { tag_name: string; body?: string; html_url: string; assets: { name: string; browser_download_url: string; digest?: string | null }[] };
   const version = release.tag_name.replace(/^v/, '');
   if (!isNewer(version, current)) return null;
@@ -68,6 +68,23 @@ async function checkAndroid(current: string): Promise<Update | null> {
   const sha = /^sha256:([0-9a-f]{64})$/.exec(asset.digest ?? '')?.[1] ?? null;
   return { version, notes: plainNotes(release.body), apk: { url: asset.browser_download_url, sha256: sha }, page: release.html_url };
 }
+
+/** Whether this app can look for updates itself (the Windows app, and the Android app with its bridge). */
+export function canCheckUpdates() {
+  const platform = nativeInfo()?.platform;
+  return platform === 'windows' || (platform === 'android' && !!android());
+}
+
+/** Looks for a newer release now: the update, null when this is the latest, or an error (offline…). */
+export function findUpdate(): Promise<Update | null> {
+  const current = nativeInfo()?.version ?? '0';
+  return nativeInfo()?.platform === 'windows' ? nativeInvoke<Update | null>('check_update') : checkAndroid(current);
+}
+
+// Updates found by a check in Settings go to the one dialog below, shown even if "Later" skipped them.
+const offered = new Set<(u: Update) => void>();
+/** Opens the "Update available" dialog for an update. */
+export const offerUpdate = (u: Update) => offered.forEach((fn) => fn(u));
 
 export function AppUpdate() {
   const [update, setUpdate] = useState<Update | null>(null);
@@ -78,14 +95,21 @@ export function AppUpdate() {
   const platform = nativeInfo()?.platform;
 
   useEffect(() => {
-    if (platform !== 'windows' && !(platform === 'android' && android())) return;
-    const current = nativeInfo()?.version ?? '0';
+    const show = (u: Update) => {
+      setSkipped(null);
+      setUpdate(u);
+    };
+    offered.add(show);
+    return () => void offered.delete(show);
+  }, []);
+
+  useEffect(() => {
+    if (!canCheckUpdates()) return;
     // Offline or GitHub unreachable: try again in two minutes (a few times), then at the next regular check.
     let retries = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
-      const found = platform === 'windows' ? nativeInvoke<Update | null>('check_update') : checkAndroid(current);
-      void found
+      void findUpdate()
         .then((u) => {
           retries = 0;
           if (u) setUpdate(u);
@@ -202,5 +226,42 @@ export function AppUpdate() {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** Settings → App: the version, and looking for an update now (the app also looks by itself). */
+export function UpdatesSection() {
+  const [state, setState] = useState<{ kind: 'idle' | 'checking' } | { kind: 'latest'; version: string } | { kind: 'found'; version: string } | { kind: 'error'; message: string }>({ kind: 'idle' });
+  const version = nativeInfo()?.version ?? '?';
+  const check = async () => {
+    setState({ kind: 'checking' });
+    try {
+      const u = await findUpdate();
+      if (u) {
+        setState({ kind: 'found', version: u.version });
+        offerUpdate(u);
+      } else setState({ kind: 'latest', version });
+    } catch (err) {
+      setState({ kind: 'error', message: err instanceof Error ? err.message : String(err || 'Something went wrong') });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <div className="text-sm font-medium">Atrium {version}</div>
+        <div className="mt-0.5 text-xs text-muted" aria-live="polite">
+          {state.kind === 'latest'
+            ? `You’re on the latest version (${state.version}).`
+            : state.kind === 'found'
+              ? `Atrium ${state.version} is available.`
+              : state.kind === 'error'
+                ? <span className="text-danger">Couldn’t check for updates: {state.message}</span>
+                : 'The app also checks for updates by itself when it opens and every few hours.'}
+        </div>
+      </div>
+      <Button className="shrink-0" onClick={() => void check()} loading={state.kind === 'checking'}>
+        {state.kind === 'checking' ? 'Checking…' : 'Check for updates'}
+      </Button>
+    </div>
   );
 }

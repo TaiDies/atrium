@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { one, query } from './db.js';
 
 // Server-wide settings changed from the admin panel, kept in the database and cached briefly.
@@ -19,7 +20,20 @@ export interface ServerSettings {
   updates: UpdateSettings;
   /** Sending big files in pieces (uploads.ts), for proxies that cap request size. Off by default. */
   uploads: UploadSettings;
+  /** Discord: the application id the apps use to show what someone is doing in Atrium (a public id, not a secret). */
+  discord: DiscordSettings;
 }
+
+export interface DiscordSettings {
+  /** '' when not set up. */
+  appId: string;
+}
+
+/** A Discord application id (17-20 digits, from the Discord Developer Portal), or '' to turn it off. */
+export const discordAppId = z
+  .string()
+  .trim()
+  .regex(/^(\d{17,20})?$/, 'The Discord application id is 17 to 20 digits (Discord Developer Portal → your application → Application ID). Leave it empty to turn it off.');
 
 export interface UploadSettings {
   chunked: boolean;
@@ -70,7 +84,7 @@ export interface SharedAi {
   allowOwn: boolean;
 }
 
-const DEFAULTS: ServerSettings = { allowSignups: true, adminPasswordHash: null, ai: null, defaultLimits: {}, mail: null, requireEmailVerification: null, updates: { email: '', auto: false }, uploads: { chunked: false, chunkMb: 16 } };
+const DEFAULTS: ServerSettings = { allowSignups: true, adminPasswordHash: null, ai: null, defaultLimits: {}, mail: null, requireEmailVerification: null, updates: { email: '', auto: false }, uploads: { chunked: false, chunkMb: 16 }, discord: { appId: '' } };
 
 let cache: { at: number; value: ServerSettings } | null = null;
 

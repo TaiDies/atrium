@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { PageSummary, PageType, User, Workspace } from '../lib/api';
 
-export type SettingsTab = 'account' | 'workspace' | 'members' | 'appearance' | 'notifications' | 'api';
+export type SettingsTab = 'account' | 'workspace' | 'members' | 'appearance' | 'notifications' | 'api' | 'app';
 
 export interface AppContextValue {
   user: User;

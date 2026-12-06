@@ -124,6 +124,37 @@ const locked = (doc: Y.Doc) => doc.getMap('dbSettings').get('locked') === true;
 const lockedError = () => new HttpError(423, 'Views and properties are locked. Unlock them from the database’s ••• menu first.');
 
 
+/**
+ * Changes some of a card's values, the way every edit of a card through the server does: checked against
+ * the properties, written into the live database document (so open tables update, and automations,
+ * history and the index run), and sent to webhooks. The caller checks edit access first.
+ */
+export async function updateRowCells(page: { id: string; workspace_id: string }, user: { id: string; name: string }, rowId: string, cells: Record<string, unknown>) {
+  const members = await memberIds(page.workspace_id);
+  const row = await editDoc(
+    page.id,
+    null,
+    (doc) => {
+      const fields = fieldsOf(doc) as FieldDef[];
+      const clean = normaliseCells(fields, cells, { members, today: today() });
+      const r = doc.getArray<Y.Map<unknown>>('rows').toArray().find((x) => x instanceof Y.Map && x.get('id') === rowId);
+      const map = r?.get('cells');
+      if (!r || !(map instanceof Y.Map)) return null;
+      for (const [k, v] of Object.entries(clean)) {
+        if (v === null) map.delete(k);
+        else map.set(k, v);
+      }
+      r.set('updatedAt', Date.now());
+      r.set('updatedBy', user.id);
+      return rowJson(r, fields, false);
+    },
+    { editor: user.id },
+  );
+  if (!row) throw new HttpError(404, 'Card not found');
+  emit(page.workspace_id, 'row.updated', { pageId: page.id, row }, actorOf(user));
+  return row;
+}
+
 export async function rowRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireUser);
 
@@ -194,29 +225,7 @@ export async function rowRoutes(app: FastifyInstance) {
     const { id, rowId } = parse(rowParams, req.params);
     const { cells } = parse(z.object({ cells: z.record(z.string().max(200), z.unknown()) }), req.body);
     const page = await databaseFor(req.user.id, id, 'edit');
-    const members = await memberIds(page.workspace_id);
-    const row = await editDoc(
-      id,
-      null,
-      (doc) => {
-        const fields = fieldsOf(doc) as FieldDef[];
-        const clean = normaliseCells(fields, cells, { members, today: today() });
-        const r = doc.getArray<Y.Map<unknown>>('rows').toArray().find((x) => x instanceof Y.Map && x.get('id') === rowId);
-        const map = r?.get('cells');
-        if (!r || !(map instanceof Y.Map)) return null;
-        for (const [k, v] of Object.entries(clean)) {
-          if (v === null) map.delete(k);
-          else map.set(k, v);
-        }
-        r.set('updatedAt', Date.now());
-        r.set('updatedBy', req.user.id);
-        return rowJson(r, fields, false);
-      },
-      { editor: req.user.id },
-    );
-    if (!row) throw new HttpError(404, 'Card not found');
-    emit(page.workspace_id, 'row.updated', { pageId: id, row }, actorOf(req.user));
-    return { row };
+    return { row: await updateRowCells(page, req.user, rowId, cells) };
   });
 
   app.delete('/pages/:id/rows/:rowId', async (req) => {
